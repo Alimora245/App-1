@@ -8,7 +8,8 @@
 # Needs these repository settings (Settings → Secrets and variables → Actions):
 #   secret   FIREBASE_SERVICE_ACCOUNT  JSON key of a service account with the
 #                                      "Firebase App Distribution Admin" role
-#   secret   FIREBASE_APP_ID           Firebase Android app ID, like 1:1234567890:android:abc123
+#   secret   FIREBASE_APP_ID           (optional) Firebase Android app ID, like 1:1234567890:android:abc123.
+#                                      Without it, the app is looked up by package name.
 #   variable FIREBASE_TESTER_GROUPS    (optional) comma-separated tester group aliases
 name: Build Android APK
 
@@ -69,13 +70,35 @@ jobs:
           TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_APP_ID" ]; then
-            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT and FIREBASE_APP_ID repository secrets."
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT repository secret."
             exit 1
           fi
           creds="$RUNNER_TEMP/firebase-sa.json"
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$creds"
           export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+
+          # No FIREBASE_APP_ID secret: find the Android app with our package name
+          # in the service account's Firebase project.
+          if [ -z "$FIREBASE_APP_ID" ]; then
+            package=$(node -p "require('./app.json').expo.android.package")
+            project=$(node -p "require(process.argv[1]).project_id" "$creds")
+            echo "Looking up the Firebase app for $package in project $project"
+            npx --yes firebase-tools@latest apps:list ANDROID --project "$project" --json > "$RUNNER_TEMP/apps.json" || {
+              echo "::error::Could not list Firebase apps. Add the FIREBASE_APP_ID secret, or give the service account the Firebase Viewer role."
+              exit 1
+            }
+            FIREBASE_APP_ID=$(node -e "
+              const r = require(process.argv[1]).result || [];
+              const a = r.find((x) => x.packageName === process.argv[2]);
+              process.stdout.write(a ? a.appId : '');
+            " "$RUNNER_TEMP/apps.json" "$package")
+            if [ -z "$FIREBASE_APP_ID" ]; then
+              echo "::error::No Android app with package $package in Firebase project $project. Add one in Project settings → Your apps."
+              exit 1
+            fi
+            echo "Found app $FIREBASE_APP_ID"
+          fi
 
           apk=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
           notes="Build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}) — ${COMMIT_MESSAGE:-manual run}"
