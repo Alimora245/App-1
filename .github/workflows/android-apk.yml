@@ -75,7 +75,25 @@ jobs:
             exit 1
           fi
           creds="$RUNNER_TEMP/firebase-sa.json"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$creds"
+          # Accept the key file's JSON as-is or base64-encoded. Only field names are printed, never values.
+          node -e "
+            const fs = require('fs');
+            const raw = process.env.FIREBASE_SERVICE_ACCOUNT.trim();
+            let json;
+            try { json = JSON.parse(raw); } catch {
+              try { json = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); } catch {
+                console.log('::error::FIREBASE_SERVICE_ACCOUNT is not JSON (nor base64 JSON). Paste the whole service account key file, from { to }.');
+                process.exit(1);
+              }
+            }
+            if (json.type !== 'service_account' || !json.project_id || !json.private_key) {
+              console.log('::error::FIREBASE_SERVICE_ACCOUNT is JSON but not a service account key. Fields found: ' + Object.keys(json).join(', ') +
+                '. Create one in Google Cloud console → IAM → Service accounts → Keys → Add key → JSON.');
+              process.exit(1);
+            }
+            fs.writeFileSync(process.argv[1], JSON.stringify(json), { mode: 0o600 });
+            console.log('Service account for project ' + json.project_id);
+          " "$creds"
           export GOOGLE_APPLICATION_CREDENTIALS="$creds"
 
           # No FIREBASE_APP_ID secret: find the Android app with our package name
