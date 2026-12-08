@@ -1,20 +1,21 @@
 {
   "expo": {
     "name": "رفيق",
-    "slug": "parent-care",
+    "slug": "rafiq",
     "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "com.alimora245.rafiq",
       "infoPlist": {
         "NSCameraUsageDescription": "To photograph lab results and documents / لتصوير التحاليل والمستندات",
         "NSPhotoLibraryUsageDescription": "To attach photos of documents / لإرفاق صور المستندات"
       }
     },
     "android": {
-      "package": "com.alimora245.parentcare",
+      "package": "com.alimora245.rafiq",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -1,6 +1,6 @@
 # Builds an installable Android APK on GitHub's servers.
 # Run it: GitHub → Actions → "Build Android APK" → Run workflow.
-# When it finishes, download "parent-care-apk" from the run's Artifacts section.
+# When it finishes, download "rafiq-apk" from the run's Artifacts section.
 name: Build Android APK
 
 on:
@@ -40,6 +40,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: parent-care-apk
+          name: rafiq-apk
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
