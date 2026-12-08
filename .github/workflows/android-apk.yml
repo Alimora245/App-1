@@ -1,15 +1,32 @@
 # Builds an installable Android APK on GitHub's servers.
-# Run it: GitHub → Actions → "Build Android APK" → Run workflow.
-# When it finishes, download "rafiq-apk" from the run's Artifacts section.
+#
+# - Every push to `main`: builds the APK and publishes it to Firebase App Distribution.
+# - Manual run (Actions → "Build Android APK" → Run workflow): builds the APK only;
+#   download "rafiq-apk" from the run's Artifacts section. Running it manually on `main`
+#   also publishes to Firebase.
+#
+# Needs these repository settings (Settings → Secrets and variables → Actions):
+#   secret   FIREBASE_SERVICE_ACCOUNT  JSON key of a service account with the
+#                                      "Firebase App Distribution Admin" role
+#   secret   FIREBASE_APP_ID           Firebase Android app ID, like 1:1234567890:android:abc123
+#   variable FIREBASE_TESTER_GROUPS    (optional) comma-separated tester group aliases
 name: Build Android APK
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,7 +49,7 @@ jobs:
         run: npx expo prebuild --platform android --no-install
 
       # Release build bundles the JavaScript into the APK (no dev server needed).
-      # It is signed with the default debug key: fine for installing on your own phones,
+      # It is signed with the default debug key: fine for testers' phones,
       # not for the Play Store.
       - name: Build APK
         working-directory: android
@@ -43,3 +60,27 @@ jobs:
           name: rafiq-apk
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      - name: Publish to Firebase App Distribution
+        if: github.ref == 'refs/heads/main'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ] || [ -z "$FIREBASE_APP_ID" ]; then
+            echo "::error::Add the FIREBASE_SERVICE_ACCOUNT and FIREBASE_APP_ID repository secrets."
+            exit 1
+          fi
+          creds="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$creds"
+          export GOOGLE_APPLICATION_CREDENTIALS="$creds"
+
+          apk=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          notes="Build ${GITHUB_RUN_NUMBER} (${GITHUB_SHA::7}) — ${COMMIT_MESSAGE:-manual run}"
+          args=(appdistribution:distribute "$apk" --app "$FIREBASE_APP_ID" --release-notes "$notes")
+          if [ -n "$TESTER_GROUPS" ]; then args+=(--groups "$TESTER_GROUPS"); fi
+
+          npx --yes firebase-tools@latest "${args[@]}"
+          rm -f "$creds"
