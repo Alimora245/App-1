@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "رعاية الوالدين",
+    "name": "رفيق",
     "slug": "parent-care",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "لتصوير نتائج التحاليل والتقارير الطبية",
-        "NSPhotoLibraryUsageDescription": "لإرفاق صور التحاليل والتقارير الطبية"
+        "NSCameraUsageDescription": "To photograph lab results and documents / لتصوير التحاليل والمستندات",
+        "NSPhotoLibraryUsageDescription": "To attach photos of documents / لإرفاق صور المستندات"
       }
     },
     "android": {
@@ -25,6 +25,11 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-localization",
+      "expo-notifications",
+      "expo-font"
+    ]
   }
 }

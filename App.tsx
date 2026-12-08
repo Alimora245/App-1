@@ -1,85 +1,119 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { StoreProvider, useStore } from './src/store';
-import { colors } from './src/theme';
+import { useUI } from './src/prefs';
 import type { IconName } from './src/ui';
+import { rescheduleAll } from './src/notifications';
 import Today from './src/screens/Today';
 import Medications from './src/screens/Medications';
-import Appointments from './src/screens/Appointments';
-import Reports from './src/screens/Reports';
+import Events from './src/screens/Events';
+import Documents from './src/screens/Documents';
 import Tasks from './src/screens/Tasks';
-import Family from './src/screens/Family';
+import Settings from './src/screens/Settings';
 import Onboarding from './src/screens/Onboarding';
 
-export type TabKey = 'today' | 'meds' | 'appts' | 'reports' | 'tasks';
+export type TabKey = 'today' | 'meds' | 'events' | 'docs' | 'tasks';
 
-const TABS: { key: TabKey; label: string; icon: IconName; iconActive: IconName }[] = [
-  { key: 'today', label: 'اليوم', icon: 'home-outline', iconActive: 'home' },
-  { key: 'meds', label: 'الأدوية', icon: 'medkit-outline', iconActive: 'medkit' },
-  { key: 'appts', label: 'المواعيد', icon: 'calendar-outline', iconActive: 'calendar' },
-  { key: 'reports', label: 'التحاليل', icon: 'document-text-outline', iconActive: 'document-text' },
-  { key: 'tasks', label: 'المهام', icon: 'checkbox-outline', iconActive: 'checkbox' },
-];
+/** Keeps the phone's scheduled notifications in step with the data. */
+function NotificationSync() {
+  const { state, ready } = useStore();
+  const { lang } = useUI();
+  const { medications, events, tasks, settings, mode, members } = state;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      rescheduleAll(state, lang).catch((e) => console.warn('notifications', e));
+    }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lang, medications, events, tasks, settings.notifications, mode, members]);
+  return null;
+}
+
+/** Applies the language direction to the web page (native uses the root view's style). */
+function useWebDirection(rtl: boolean, lang: string) {
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+    document.documentElement.lang = lang;
+  }, [rtl, lang]);
+}
 
 function Main() {
   const { state, ready } = useStore();
+  const { L, c, rtl, lang } = useUI();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<TabKey>('today');
-  const [familyOpen, setFamilyOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  useWebDirection(rtl, lang);
 
+  const root = [
+    styles.root,
+    { backgroundColor: c.bg },
+    Platform.OS === 'web' ? null : { direction: rtl ? ('rtl' as const) : ('ltr' as const) },
+  ];
+
+  const tabs: { key: TabKey; label: string; icon: IconName; iconActive: IconName }[] = [
+    { key: 'today', label: L('اليوم', 'Today'), icon: 'home-outline', iconActive: 'home' },
+    { key: 'meds', label: L('الأدوية', 'Medicines'), icon: 'medkit-outline', iconActive: 'medkit' },
+    { key: 'events', label: L('المواعيد', 'Schedule'), icon: 'calendar-outline', iconActive: 'calendar' },
+    { key: 'docs', label: L('المستندات', 'Docs'), icon: 'document-text-outline', iconActive: 'document-text' },
+    { key: 'tasks', label: L('المهام', 'To-do'), icon: 'checkbox-outline', iconActive: 'checkbox' },
+  ];
+
+  let body: React.ReactNode;
   if (!ready) {
-    return (
-      <View style={[styles.root, { justifyContent: 'center' }]}>
-        <ActivityIndicator color={colors.primary} />
+    body = (
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <ActivityIndicator color={c.primary} />
       </View>
     );
-  }
-
-  if (state.members.length === 0) {
-    return (
-      <View style={styles.root}>
-        <Onboarding />
-      </View>
-    );
-  }
-
-  if (familyOpen) {
-    return (
-      <View style={styles.root}>
-        <Family onClose={() => setFamilyOpen(false)} />
-      </View>
+  } else if (state.mode === null) {
+    body = <Onboarding />;
+  } else if (settingsOpen) {
+    body = <Settings onClose={() => setSettingsOpen(false)} />;
+  } else {
+    body = (
+      <>
+        <View style={{ flex: 1 }}>
+          {tab === 'today' && <Today go={setTab} openSettings={() => setSettingsOpen(true)} />}
+          {tab === 'meds' && <Medications />}
+          {tab === 'events' && <Events />}
+          {tab === 'docs' && <Documents />}
+          {tab === 'tasks' && <Tasks />}
+        </View>
+        <View style={[styles.tabBar, { backgroundColor: c.card, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
+          {tabs.map((t) => {
+            const active = t.key === tab;
+            const col = active ? c.primary : c.muted;
+            return (
+              <Pressable
+                key={t.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => setTab(t.key)}
+                style={styles.tab}
+              >
+                <Ionicons name={active ? t.iconActive : t.icon} size={24} color={col} />
+                <Text style={[styles.tabLabel, { color: col }]} numberOfLines={1}>
+                  {t.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </>
     );
   }
 
   return (
-    <View style={styles.root}>
-      <View style={{ flex: 1 }}>
-        {tab === 'today' && <Today go={setTab} openFamily={() => setFamilyOpen(true)} />}
-        {tab === 'meds' && <Medications />}
-        {tab === 'appts' && <Appointments />}
-        {tab === 'reports' && <Reports />}
-        {tab === 'tasks' && <Tasks />}
-      </View>
-      <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        {TABS.map((t) => {
-          const active = t.key === tab;
-          return (
-            <Pressable
-              key={t.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => setTab(t.key)}
-              style={styles.tab}
-            >
-              <Ionicons name={active ? t.iconActive : t.icon} size={24} color={active ? colors.primary : colors.muted} />
-              <Text style={[styles.tabLabel, { color: active ? colors.primary : colors.muted }]}>{t.label}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+    <View style={root}>
+      <StatusBar style={c.scheme === 'dark' ? 'light' : 'dark'} />
+      {ready ? <NotificationSync /> : null}
+      {body}
     </View>
   );
 }
@@ -88,7 +122,6 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StoreProvider>
-        <StatusBar style="dark" />
         <Main />
       </StoreProvider>
     </SafeAreaProvider>
@@ -96,16 +129,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  // Native: `direction: 'rtl'` lays out the whole app right-to-left without an app restart.
-  // Web: index.ts sets dir="rtl" on the page instead (react-native-web rejects this style).
-  root: { flex: 1, backgroundColor: colors.bg, ...(Platform.OS === 'web' ? null : { direction: 'rtl' as const }) },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: colors.card,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: 8,
-  },
+  root: { flex: 1 },
+  tabBar: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 8 },
   tab: { flex: 1, alignItems: 'center', gap: 2 },
   tabLabel: { fontSize: 12, fontWeight: '600' },
 });

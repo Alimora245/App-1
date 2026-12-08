@@ -1,40 +1,45 @@
-# رعاية الوالدين — Parent Care
+# رفيق — Rafiq
 
-تطبيق جوال يجمع الإخوة في مكان واحد لرعاية الأب أو الأم: جدول الأدوية مع تأكيد كل جرعة ومن أعطاها، مواعيد المستشفى ومن يرافق، صور التحاليل، وتوزيع المهام والزيارات الأسبوعية.
+تطبيق جوال لكل من يريد أن يتذكّر: الأدوية، المواعيد، الاختبارات، والأشياء التي يحتاجها — مع تنبيهات على الهاتف. يمكن استخدامه لنفسك، أو مع العائلة لرعاية شخص (مثل الإخوة الذين يرعون الأب أو الأم).
 
-A mobile app (Expo / React Native, Arabic RTL) that helps siblings share the care of a parent.
+A mobile reminder app (Expo / React Native) in **Arabic and English**, with **light and dark** themes and **phone notifications**. Use it for yourself, or together with family to care for someone.
 
 ## Features
 
-- **اليوم (Today)** — remaining doses, next appointment, whose turn it is to visit, my tasks.
-- **الأدوية (Medications)** — daily schedule; one tap confirms a dose and records who gave it and when; browse previous days.
-- **المواعيد (Appointments)** — hospital/clinic visits with place, doctor, notes and the sibling who goes along.
-- **التحاليل (Reports)** — lab results with a photo (camera or gallery) and notes.
-- **المهام (Tasks)** — assign tasks to siblings, mark done; weekly visit rotation (Saturday–Friday).
-- **العائلة (Family)** — siblings, the parent(s), "who am I on this phone", rotation order.
+- **Two modes** — *Just me* (personal reminders) or *Caring together* (who gave each dose, who goes to each appointment, weekly visit rotation).
+- **Today** — remaining doses, what's coming up this week, open tasks.
+- **Medicines** — daily schedule; one tap confirms a dose (and who gave it); alert at every dose time.
+- **Schedule** — appointments, exams, reminders and more, with alerts at the time and/or 15 min – 1 week before.
+- **Docs** — lab or exam results, prescriptions, papers, with a photo and notes.
+- **To-do** — tasks and "things I need", with an alert on the morning they're due.
+- **Settings** — language (phone / العربية / English), theme (auto / light / dark), notifications on/off + test, people and visit order.
 
 ## Run it
 
 ```bash
 npm install
-npx expo start        # scan the QR code with the Expo Go app on your phone
-npx expo start --web  # or preview in a browser
+npx expo start        # scan the QR code with the Expo Go app
+npx expo start --web  # browser preview (no notifications on web)
 npm run typecheck
 ```
+
+Installable Android APK: GitHub → **Actions** → **Build Android APK** → **Run workflow**, then download the artifact.
 
 ## Structure
 
 ```
-App.tsx              tab bar + onboarding / family routing
-src/types.ts         data model
-src/store.tsx        state (reducer), selectors
-src/storage.ts       persistence (AsyncStorage on the device)
-src/dates.ts         local-date helpers, Arabic formatting
-src/ui.tsx           shared components
-src/screens/*        one file per screen
+App.tsx                 tabs, onboarding/settings routing, notification sync
+src/types.ts            data model
+src/store.tsx           state (reducer) and selectors
+src/storage.ts          on-device persistence + migration from v1
+src/prefs.tsx           language, direction and theme (useUI)
+src/notifications.ts    schedules local notifications from the data
+src/dates.ts            local-date helpers, Arabic/English formatting
+src/ui.tsx              themed shared components
+src/screens/*           one file per screen
 ```
 
 ## Roadmap
 
-- **Sync between siblings' phones** — data is device-only for now. Replace `src/storage.ts` with a synced backend (Supabase or Firebase) plus family invite codes; screens don't need to change.
-- Dose reminders (local notifications), copy report photos into app storage, native date/time pickers.
+- Sync between family members' phones (replace `src/storage.ts` with Supabase/Firebase + invite codes).
+- Copy document photos into app storage; native date/time pickers; iOS build.

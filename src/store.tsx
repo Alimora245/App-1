@@ -1,19 +1,19 @@
 import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
   AppState,
-  Appointment,
+  CalEvent,
+  Doc,
   DoseLog,
   emptyState,
   ID,
   Medication,
   Member,
-  Report,
+  Mode,
+  Settings,
   Task,
 } from './types';
 import { clearState, loadState, saveState } from './storage';
 import { dateKey, weekIndex } from './dates';
-
-export const MEMBER_COLORS = ['#2E7D6B', '#C2185B', '#1565C0', '#EF6C00', '#6A1B9A', '#00838F', '#5D4037', '#558B2F'];
 
 export function newId(): ID {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -22,7 +22,10 @@ export function newId(): ID {
 type Action =
   | { type: 'hydrate'; state: AppState }
   | { type: 'reset' }
+  | { type: 'setup'; mode: Mode; members: Member[]; meId: ID }
+  | { type: 'setMode'; mode: Mode }
   | { type: 'setMe'; id: ID }
+  | { type: 'settings'; patch: Partial<Settings> }
   | { type: 'upsertMember'; member: Member }
   | { type: 'removeMember'; id: ID }
   | { type: 'setVisitOrder'; order: ID[] }
@@ -30,10 +33,10 @@ type Action =
   | { type: 'removeMedication'; id: ID }
   | { type: 'giveDose'; log: DoseLog }
   | { type: 'undoDose'; medId: ID; date: string; time: string }
-  | { type: 'upsertAppointment'; appt: Appointment }
-  | { type: 'removeAppointment'; id: ID }
-  | { type: 'upsertReport'; report: Report }
-  | { type: 'removeReport'; id: ID }
+  | { type: 'upsertEvent'; event: CalEvent }
+  | { type: 'removeEvent'; id: ID }
+  | { type: 'upsertDoc'; doc: Doc }
+  | { type: 'removeDoc'; id: ID }
   | { type: 'upsertTask'; task: Task }
   | { type: 'toggleTask'; id: ID; by: ID | null }
   | { type: 'removeTask'; id: ID };
@@ -51,19 +54,33 @@ function reducer(state: AppState, action: Action): AppState {
     case 'hydrate':
       return action.state;
     case 'reset':
-      return emptyState;
+      // Keep language and theme; wipe everything else.
+      return { ...emptyState, settings: state.settings };
+    case 'setup': {
+      const order = action.members.filter((m) => m.role === 'member').map((m) => m.id);
+      return {
+        ...state,
+        mode: action.mode,
+        members: action.members,
+        meId: action.meId,
+        visitOrder: order,
+        visitAnchor: weekIndex(),
+      };
+    }
+    case 'setMode':
+      return { ...state, mode: action.mode };
     case 'setMe':
       return { ...state, meId: action.id };
+    case 'settings':
+      return { ...state, settings: { ...state.settings, ...action.patch } };
     case 'upsertMember': {
       const members = upsert(state.members, action.member);
-      const isNewSibling =
-        action.member.role === 'sibling' && !state.visitOrder.includes(action.member.id);
-      const visitOrder = isNewSibling
+      const isNewMember = action.member.role === 'member' && !state.visitOrder.includes(action.member.id);
+      const visitOrder = isNewMember
         ? [...state.visitOrder, action.member.id]
-        : action.member.role === 'parent'
+        : action.member.role === 'care'
           ? state.visitOrder.filter((id) => id !== action.member.id)
           : state.visitOrder;
-      // The first sibling ever added takes this week's visit.
       const visitAnchor =
         state.visitOrder.length === 0 && visitOrder.length > 0 ? weekIndex() : state.visitAnchor;
       return { ...state, members, visitOrder, visitAnchor };
@@ -75,9 +92,7 @@ function reducer(state: AppState, action: Action): AppState {
         visitOrder: state.visitOrder.filter((id) => id !== action.id),
         meId: state.meId === action.id ? null : state.meId,
         tasks: state.tasks.map((t) => (t.assignedTo === action.id ? { ...t, assignedTo: null } : t)),
-        appointments: state.appointments.map((a) =>
-          a.companionId === action.id ? { ...a, companionId: null } : a,
-        ),
+        events: state.events.map((e) => (e.companionId === action.id ? { ...e, companionId: null } : e)),
       };
     case 'setVisitOrder':
       // Reordering means: the first in the new list visits this week.
@@ -93,8 +108,7 @@ function reducer(state: AppState, action: Action): AppState {
     case 'giveDose': {
       const { medId, date, time } = action.log;
       const already = state.doseLogs.some((l) => l.medId === medId && l.date === date && l.time === time);
-      if (already) return state;
-      return { ...state, doseLogs: [...state.doseLogs, action.log] };
+      return already ? state : { ...state, doseLogs: [...state.doseLogs, action.log] };
     }
     case 'undoDose':
       return {
@@ -103,14 +117,14 @@ function reducer(state: AppState, action: Action): AppState {
           (l) => !(l.medId === action.medId && l.date === action.date && l.time === action.time),
         ),
       };
-    case 'upsertAppointment':
-      return { ...state, appointments: upsert(state.appointments, action.appt) };
-    case 'removeAppointment':
-      return { ...state, appointments: state.appointments.filter((a) => a.id !== action.id) };
-    case 'upsertReport':
-      return { ...state, reports: upsert(state.reports, action.report) };
-    case 'removeReport':
-      return { ...state, reports: state.reports.filter((r) => r.id !== action.id) };
+    case 'upsertEvent':
+      return { ...state, events: upsert(state.events, action.event) };
+    case 'removeEvent':
+      return { ...state, events: state.events.filter((e) => e.id !== action.id) };
+    case 'upsertDoc':
+      return { ...state, docs: upsert(state.docs, action.doc) };
+    case 'removeDoc':
+      return { ...state, docs: state.docs.filter((d) => d.id !== action.id) };
     case 'upsertTask':
       return { ...state, tasks: upsert(state.tasks, action.task) };
     case 'toggleTask':
@@ -183,13 +197,15 @@ export function memberById(state: AppState, id: ID | null | undefined): Member |
   return id ? state.members.find((m) => m.id === id) : undefined;
 }
 
-export function siblings(state: AppState): Member[] {
-  return state.members.filter((m) => m.role === 'sibling');
+export function helpers(state: AppState): Member[] {
+  return state.members.filter((m) => m.role === 'member');
 }
 
-export function parents(state: AppState): Member[] {
-  return state.members.filter((m) => m.role === 'parent');
+export function caredFor(state: AppState): Member[] {
+  return state.members.filter((m) => m.role === 'care');
 }
+
+export const isFamily = (state: AppState) => state.mode === 'family';
 
 export interface DoseSlot {
   med: Medication;
@@ -210,7 +226,7 @@ export function doseSlotsFor(state: AppState, date: string = dateKey()): DoseSlo
   return slots.sort((a, b) => a.time.localeCompare(b.time) || a.med.name.localeCompare(b.med.name));
 }
 
-/** Sibling whose turn it is to visit in the week containing `date`. */
+/** Member whose turn it is to visit in the week containing `date`. */
 export function visitorForWeek(state: AppState, date: string = dateKey()): Member | undefined {
   const order = state.visitOrder.filter((id) => state.members.some((m) => m.id === id));
   if (order.length === 0) return undefined;
@@ -219,8 +235,6 @@ export function visitorForWeek(state: AppState, date: string = dateKey()): Membe
   return memberById(state, order[i]);
 }
 
-export function sortedAppointments(state: AppState): Appointment[] {
-  return state.appointments
-    .slice()
-    .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+export function sortedEvents(state: AppState): CalEvent[] {
+  return state.events.slice().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }

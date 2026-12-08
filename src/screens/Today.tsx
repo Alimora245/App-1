@@ -1,77 +1,90 @@
 import React from 'react';
 import { View } from 'react-native';
-import { doseSlotsFor, memberById, parents, sortedAppointments, useStore, visitorForWeek } from '../store';
+import { caredFor, doseSlotsFor, isFamily, memberById, sortedEvents, useStore, visitorForWeek } from '../store';
 import { Avatar, Button, Card, Empty, IconButton, Muted, Row, Screen, SectionTitle, T } from '../ui';
-import { colors, space } from '../theme';
-import { dateKey, formatDate } from '../dates';
+import { useUI } from '../prefs';
+import { space } from '../theme';
+import { addDays, dateKey } from '../dates';
 import { DoseRow } from './Medications';
-import { AppointmentCard } from './Appointments';
+import { EventCard } from './Events';
 import { TaskRow } from './Tasks';
 import type { TabKey } from '../../App';
 
-export default function Today({ go, openFamily }: { go: (t: TabKey) => void; openFamily: () => void }) {
+export default function Today({ go, openSettings }: { go: (t: TabKey) => void; openSettings: () => void }) {
   const { state } = useStore();
+  const { L, c, fmt } = useUI();
+  const family = isFamily(state);
   const today = dateKey();
   const me = memberById(state, state.meId);
-  const parentNames = parents(state).map((p) => p.name).join(' و ');
+  const care = caredFor(state).map((p) => p.name).join(L(' و', ' & '));
 
   const slots = doseSlotsFor(state, today);
-  const pending = slots.filter((s) => !s.log);
+  const pending = slots.filter((x) => !x.log);
   const given = slots.length - pending.length;
 
-  const nextAppt = sortedAppointments(state).find((a) => a.date >= today);
-  const visitor = visitorForWeek(state, today);
-  const myTasks = state.tasks.filter((t) => !t.done && t.assignedTo === state.meId).slice(0, 3);
+  // Everything in the next 7 days, soonest first.
+  const soon = sortedEvents(state).filter((e) => e.date >= today && e.date <= addDays(today, 7)).slice(0, 3);
+  const visitor = family ? visitorForWeek(state, today) : undefined;
+  const myTasks = state.tasks
+    .filter((t) => !t.done && (!family || t.assignedTo === state.meId))
+    .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'))
+    .slice(0, 4);
 
   return (
     <Screen
-      title={me ? `أهلاً ${me.name}` : 'اليوم'}
-      subtitle={`${formatDate(today)}${parentNames ? ` — رعاية ${parentNames}` : ''}`}
-      action={<IconButton icon="people-circle-outline" label="العائلة" onPress={openFamily} />}
+      title={me ? L(`أهلاً ${me.name}`, `Hi ${me.name}`) : L('اليوم', 'Today')}
+      subtitle={`${fmt.date(today)}${family && care ? L(` — رعاية ${care}`, ` — caring for ${care}`) : ''}`}
+      action={<IconButton icon="settings-outline" label={L('الإعدادات', 'Settings')} onPress={openSettings} />}
     >
-      {/* Summary strip */}
       <Row style={{ gap: space.sm, marginTop: space.md }}>
         <Card style={{ flex: 1, alignItems: 'center', marginBottom: 0 }} onPress={() => go('meds')}>
-          <T style={{ fontSize: 26, fontWeight: '800', color: pending.length ? colors.warn : colors.done, textAlign: 'center' }}>
+          <T style={{ fontSize: 26, fontWeight: '800', color: pending.length ? c.warn : c.done, textAlign: 'center' }}>
             {given}/{slots.length}
           </T>
-          <Muted style={{ textAlign: 'center' }}>جرعات اليوم</Muted>
+          <Muted style={{ textAlign: 'center' }}>{L('جرعات اليوم', "Today's doses")}</Muted>
         </Card>
-        <Card style={{ flex: 1, alignItems: 'center', marginBottom: 0 }} onPress={() => go('tasks')}>
-          <Avatar member={visitor} size={34} />
-          <Muted style={{ textAlign: 'center', marginTop: 4 }} numberOfLines={1}>
-            {visitor ? `زيارة: ${visitor.name}` : 'دور الزيارة'}
-          </Muted>
-        </Card>
+        {family ? (
+          <Card style={{ flex: 1, alignItems: 'center', marginBottom: 0 }} onPress={() => go('tasks')}>
+            <Avatar member={visitor} size={34} />
+            <Muted style={{ textAlign: 'center', marginTop: 4 }} numberOfLines={1}>
+              {visitor ? L(`زيارة: ${visitor.name}`, `Visit: ${visitor.name}`) : L('دور الزيارة', 'Visit turn')}
+            </Muted>
+          </Card>
+        ) : (
+          <Card style={{ flex: 1, alignItems: 'center', marginBottom: 0 }} onPress={() => go('events')}>
+            <T style={{ fontSize: 26, fontWeight: '800', color: c.primary, textAlign: 'center' }}>{soon.length}</T>
+            <Muted style={{ textAlign: 'center' }}>{L('هذا الأسبوع', 'This week')}</Muted>
+          </Card>
+        )}
       </Row>
 
-      <SectionTitle action={<Button label="الكل" kind="ghost" small onPress={() => go('meds')} />}>
-        الأدوية المتبقية اليوم
+      <SectionTitle action={<Button label={L('الكل', 'All')} kind="ghost" small onPress={() => go('meds')} />}>
+        {L('الأدوية المتبقية اليوم', 'Doses left today')}
       </SectionTitle>
       {slots.length === 0 ? (
-        <Empty icon="medkit-outline" text="أضف أدوية الوالد/الوالدة من تبويب الأدوية." />
+        <Empty icon="medkit-outline" text={L('لا توجد أدوية. أضفها من تبويب الأدوية.', 'No medicines. Add them in the Medicines tab.')} />
       ) : pending.length === 0 ? (
-        <Card style={{ backgroundColor: colors.doneSoft, borderColor: colors.doneSoft }}>
-          <T style={{ color: colors.done, fontWeight: '700' }}>✓ أُعطيت كل جرعات اليوم. جزاكم الله خيراً.</T>
+        <Card style={{ backgroundColor: c.doneSoft, borderColor: c.doneSoft }}>
+          <T style={{ color: c.done, fontWeight: '700' }}>{L('✓ تمت كل جرعات اليوم.', '✓ All of today’s doses are done.')}</T>
         </Card>
       ) : (
-        pending.map((s) => <DoseRow key={`${s.med.id}-${s.time}`} slot={s} date={today} />)
+        pending.map((x) => <DoseRow key={`${x.med.id}-${x.time}`} slot={x} date={today} />)
       )}
 
-      <SectionTitle action={<Button label="الكل" kind="ghost" small onPress={() => go('appts')} />}>
-        الموعد القادم
+      <SectionTitle action={<Button label={L('الكل', 'All')} kind="ghost" small onPress={() => go('events')} />}>
+        {L('القادم خلال أسبوع', 'Coming up this week')}
       </SectionTitle>
-      {nextAppt ? (
-        <AppointmentCard appt={nextAppt} onPress={() => go('appts')} />
+      {soon.length ? (
+        soon.map((e) => <EventCard key={e.id} ev={e} onPress={() => go('events')} />)
       ) : (
-        <Empty icon="calendar-outline" text="لا توجد مواعيد قادمة." />
+        <Empty icon="calendar-outline" text={L('لا مواعيد ولا اختبارات هذا الأسبوع.', 'No appointments or exams this week.')} />
       )}
 
-      <SectionTitle action={<Button label="الكل" kind="ghost" small onPress={() => go('tasks')} />}>
-        مهامي
+      <SectionTitle action={<Button label={L('الكل', 'All')} kind="ghost" small onPress={() => go('tasks')} />}>
+        {family ? L('مهامي', 'My tasks') : L('المهام', 'To-do')}
       </SectionTitle>
       {myTasks.length === 0 ? (
-        <Muted>لا توجد مهام مسندة إليك.</Muted>
+        <Muted>{L('لا توجد مهام مفتوحة.', 'No open tasks.')}</Muted>
       ) : (
         <View>{myTasks.map((t) => <TaskRow key={t.id} task={t} />)}</View>
       )}
